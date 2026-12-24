@@ -1,0 +1,135 @@
+version: "3.9"
+
+services:
+
+  # ── Infrastructure ───────────────────────────────────────────────────────────
+  postgres:
+    image: pgvector/pgvector:pg16
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: tomatoai
+      POSTGRES_USER: tomato
+      POSTGRES_PASSWORD: tomatosecret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U tomato -d tomatoai"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # ── Gateway (data plane) ─────────────────────────────────────────────────────
+  gateway:
+    build:
+      context: ./gateway
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8000:8000"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://tomato:tomatosecret@postgres:5432/tomatoai
+      - REDIS_URL=redis://redis:6379/0
+      # NOTE: EVAL_MODE comes from .env — do NOT override here
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:8000/api/health')\""]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ── Control plane (admin API) ────────────────────────────────────────────────
+  control_plane:
+    build:
+      context: ./control_plane
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8001:8001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://tomato:tomatosecret@postgres:5432/tomatoai
+      - REDIS_URL=redis://redis:6379/0
+
+  # ── Async trace pipeline ─────────────────────────────────────────────────────
+  trace_pipeline:
+    build:
+      context: ./trace_pipeline
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://tomato:tomatosecret@postgres:5432/tomatoai
+      - REDIS_URL=redis://redis:6379/0
+
+  # ── Background eval runner ───────────────────────────────────────────────────
+  eval_runner:
+    build:
+      context: ./eval_runner
+    restart: unless-stopped
+    env_file: .env
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    environment:
+      - DATABASE_URL=postgresql+asyncpg://tomato:tomatosecret@postgres:5432/tomatoai
+      - REDIS_URL=redis://redis:6379/0
+      - GATEWAY_URL=http://gateway:8000
+
+  # ── Refund agent (reference application) ────────────────────────────────────
+  agent:
+    build:
+      context: ./agent
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "8002:8002"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    environment:
+      - GATEWAY_URL=http://gateway:8000
+
+  # ── Admin dashboard (React → Nginx) ─────────────────────────────────────────
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    depends_on:
+      - gateway
+      - control_plane
+
+volumes:
+  pgdata:
+  redisdata:
