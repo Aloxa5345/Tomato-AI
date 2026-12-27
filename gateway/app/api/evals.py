@@ -157,7 +157,8 @@ async def _run_eval(
                         latency_ms = int((time.monotonic() - t0) * 1000)
                         data = resp.json()
                         output = data["choices"][0]["message"]["content"]
-                        cost = data.get("cost_inr", 0)
+                        # Cost is in a response header, not the body
+                        cost = float(resp.headers.get("x-tomato-cost-inr", 0))
                         # Simple accuracy: exact match if expected_output provided
                         expected = item.get("expected_output")
                         accurate = (output.strip() == expected.strip()) if expected else None
@@ -187,8 +188,15 @@ async def _run_eval(
             "prompt_b": _summarize(results_b),
             "comparison": {
                 "winner_latency": "a" if (results_a and results_b and
+                    _summarize(results_a)["avg_latency_ms"] is not None and
+                    _summarize(results_b)["avg_latency_ms"] is not None and
                     _summarize(results_a)["avg_latency_ms"] < _summarize(results_b)["avg_latency_ms"]) else "b",
                 "winner_cost": "a" if _summarize(results_a)["total_cost_inr"] < _summarize(results_b)["total_cost_inr"] else "b",
+                "winner_accuracy": (
+                    "a" if (_summarize(results_a)["accuracy"] or 0) >= (_summarize(results_b)["accuracy"] or 0)
+                    else "b"
+                ) if (_summarize(results_a)["accuracy"] is not None or _summarize(results_b)["accuracy"] is not None)
+                else None,
             }
         }
         run.status = "completed"
