@@ -1,6 +1,6 @@
 {
   "scripts": {
-    "build": "npm --prefix frontend install && npm --prefix frontend run build",
+    "build": "npm --prefix frontend install --include=dev && npm --prefix frontend run build",
     "build:frontend": "npm --prefix frontend run build",
     "deploy": "npm run build && npx wrangler deploy",
     "deploy:frontend": "npm run build && npx wrangler deploy"
