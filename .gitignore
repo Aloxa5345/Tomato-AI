@@ -6,6 +6,10 @@ __pycache__/
 .mypy_cache/
 node_modules/
 dist/
+# Keep the built dashboard in git so a bare `wrangler deploy` (Workers Builds
+# with no build command) still finds the assets directory.
+!frontend/dist/
+!frontend/dist/**
 build/
 *.egg-info/
 .DS_Store
