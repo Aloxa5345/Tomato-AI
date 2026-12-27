@@ -1,7 +1,9 @@
 {
   "scripts": {
+    "build": "npm --prefix frontend install && npm --prefix frontend run build",
     "build:frontend": "npm --prefix frontend run build",
-    "deploy:frontend": "npm run build:frontend && npx wrangler deploy"
+    "deploy": "npx wrangler deploy",
+    "deploy:frontend": "npm run build && npx wrangler deploy"
   },
   "dependencies": {
     "@neon/config": "^1.20.0",
