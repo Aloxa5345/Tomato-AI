@@ -9,7 +9,7 @@ import json
 from typing import Optional
 
 # ── PII patterns ──────────────────────────────────────────────────────────────
-_PHONE_RE    = re.compile(r'(?<!\d)(\+?91[\s\-]?)?[6-9]\d{9}(?!\d)')
+_PHONE_RE    = re.compile(r'(?<!\d)(\+?91[\s\-]?)?[6-9]\d{4}[\s\-]?\d{5}(?!\d)')
 _EMAIL_RE    = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}')
 _AADHAAR_RE  = re.compile(r'\b\d{4}[\s\-]?\d{4}[\s\-]?\d{4}\b')
 _PAN_RE      = re.compile(r'\b[A-Z]{5}[0-9]{4}[A-Z]\b')

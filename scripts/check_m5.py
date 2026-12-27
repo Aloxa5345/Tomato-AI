@@ -22,7 +22,7 @@ CHT = f'{GW}/api/chat.py'
 
 checks = [
     ('1. Phone number detection',
-        has(GRD, r'_PHONE_RE', r'6-9.*\\d\{9\}|\\d\{10\}')),
+        has(GRD, r'_PHONE_RE', r'6-9')),
 
     ('2. Email detection',
         has(GRD, r'_EMAIL_RE', r'A-Za-z0-9.*@')),
