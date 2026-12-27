@@ -10,6 +10,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
+from app.core import circuit_breaker
 from app.core.circuit_breaker import get_all_states
 from app.core.semantic_cache import get_hit_rate
 
@@ -101,3 +102,41 @@ async def cache_hit_rate(
 ):
     rate = await get_hit_rate(db, team_id)
     return rate
+
+
+@router.get("/cache/stats")
+async def cache_stats_all(db: AsyncSession = Depends(get_db)):
+    """Platform-wide cache stats: total entries, hits, hit rate, and per-team breakdown."""
+    result = await db.execute(text("""
+        SELECT
+            t.id::text        AS team_id,
+            t.name            AS team_name,
+            COUNT(c.id)       AS total_entries,
+            COALESCE(SUM(c.hit_count), 0) AS total_hits,
+            ROUND(
+                COALESCE(SUM(c.hit_count), 0)::numeric
+                / NULLIF(COUNT(c.id), 1), 4
+            )                 AS hit_rate,
+            MIN(c.expires_at) AS earliest_expiry,
+            MAX(c.expires_at) AS latest_expiry
+        FROM teams t
+        LEFT JOIN cache_embeddings c ON c.team_id = t.id
+        GROUP BY t.id, t.name
+        ORDER BY total_hits DESC
+    """))
+    rows = result.mappings().all()
+    per_team = [dict(r) for r in rows]
+
+    total_entries = sum(r["total_entries"] for r in per_team)
+    total_hits    = sum(r["total_hits"]    for r in per_team)
+    platform_rate = round(total_hits / total_entries, 4) if total_entries else 0.0
+
+    return {
+        "platform": {
+            "total_entries": total_entries,
+            "total_hits":    total_hits,
+            "hit_rate":      platform_rate,
+            "similarity_threshold": None,  # filled by frontend from config
+        },
+        "per_team": per_team,
+    }

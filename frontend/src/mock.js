@@ -34,6 +34,20 @@ export const MOCK_TRACES = {
   ],
 };
 
+export const MOCK_CACHE = {
+  platform: {
+    total_entries: 38,
+    total_hits:    91,
+    hit_rate:      0.4211,
+  },
+  per_team: [
+    { team_name: 'search-team',    total_entries: 18, total_hits: 54, hit_rate: 0.5143 },
+    { team_name: 'support-team',   total_entries: 12, total_hits: 27, hit_rate: 0.3214 },
+    { team_name: 'analytics-team', total_entries: 8,  total_hits: 10, hit_rate: 0.2000 },
+    { team_name: 'refund-agent',   total_entries: 0,  total_hits: 0,  hit_rate: 0.0    },
+  ],
+};
+
 export const MOCK_PROMPTS = {
   prompts: [
     { id: 'p1', name: 'refund-classifier', version: 1, content: 'Classify the refund request: APPROVE, REJECT, or ESCALATE.', variables: [], is_active: false },
