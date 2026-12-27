@@ -106,19 +106,27 @@ async def run_agent(user_message: str, model: str = "auto") -> dict:
                 headers={"Authorization": f"Bearer {AGENT_API_KEY}"},
             )
             resp.raise_for_status()
-            data = resp.json()
+            data  = resp.json()
+            hdrs  = resp.headers
 
             choice = data["choices"][0]
             message = choice["message"]
             finish_reason = choice.get("finish_reason", "stop")
 
+            # Tomato metadata lives in response headers, not the body
+            provider  = hdrs.get("x-tomato-provider", "")
+            cost_inr  = float(hdrs.get("x-tomato-cost-inr", 0))
+            cache_hit = hdrs.get("x-tomato-cache-hit", "false").lower() == "true"
+            latency   = int(hdrs.get("x-tomato-latency-ms", 0))
+
             # Record trace entry
             trace.append({
-                "iteration": _iteration,
-                "provider": data.get("provider", ""),
-                "model": data.get("model", model),
-                "cost_inr": data.get("cost_inr", 0),
-                "cache_hit": data.get("cache_hit", False),
+                "iteration":    _iteration,
+                "provider":     provider,
+                "model":        data.get("model", model),
+                "cost_inr":     cost_inr,
+                "cache_hit":    cache_hit,
+                "latency_ms":   latency,
                 "finish_reason": finish_reason,
             })
 
@@ -144,10 +152,11 @@ async def run_agent(user_message: str, model: str = "auto") -> dict:
             else:
                 # Agent is done
                 return {
-                    "response": message.get("content", ""),
-                    "messages": messages,
-                    "trace": trace,
-                    "total_cost_inr": sum(t.get("cost_inr", 0) for t in trace),
+                    "response":        message.get("content", ""),
+                    "messages":        messages,
+                    "trace":           trace,
+                    "total_cost_inr":  sum(t.get("cost_inr", 0) for t in trace),
+                    "total_latency_ms": sum(t.get("latency_ms", 0) for t in trace),
                 }
 
     return {"response": "Max iterations reached", "messages": messages, "trace": trace, "total_cost_inr": 0}
