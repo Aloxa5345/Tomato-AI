@@ -1,6 +1,9 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { gw, cp } from '../api'
 import { MOCK_TRACES, MOCK_TEAMS } from '../mock'
+import { usePolling } from '../usePolling'
+
+const INTERVAL = 5_000
 
 const providerChip = p => {
   if (!p) return <span className="chip c-gray">—</span>
@@ -23,8 +26,9 @@ export default function Traces() {
   const [loading,  setLoading]  = useState(false)
   const [expanded, setExpanded] = useState(null)
   const [isMock,   setIsMock]   = useState(false)
-  const [autoRefresh, setAutoRefresh] = useState(false)
-  const timerRef = useRef(null)
+  const [lastAt,   setLastAt]   = useState(null)
+  const [pulse,    setPulse]    = useState(false)
+  const prevCountRef = useRef(0)
 
   /* ── Load teams for name lookup ── */
   useEffect(() => {
@@ -56,8 +60,15 @@ export default function Traces() {
         // Client-side filter by provider and status (backend doesn't support these yet)
         if (provider) rows = rows.filter(t => t.provider === provider)
         if (status)   rows = rows.filter(t => t.status   === status)
+        // flash the activity pulse if new traces arrived
+        if (rows.length > prevCountRef.current) {
+          setPulse(true)
+          setTimeout(() => setPulse(false), 600)
+        }
+        prevCountRef.current = rows.length
         setTraces(rows)
         setIsMock(false)
+        setLastAt(Date.now())
       })
       .catch(() => {
         let rows = MOCK_TRACES.traces
@@ -65,21 +76,14 @@ export default function Traces() {
         if (status)   rows = rows.filter(t => t.status   === status)
         setTraces(rows)
         setIsMock(true)
+        setLastAt(Date.now())
       })
       .finally(() => setLoading(false))
   }, [filter, provider, status, limit, resolveTeamId])
 
   useEffect(() => { load() }, [load])
 
-  /* ── Auto-refresh every 5 s ── */
-  useEffect(() => {
-    if (autoRefresh) {
-      timerRef.current = setInterval(load, 5000)
-    } else {
-      clearInterval(timerRef.current)
-    }
-    return () => clearInterval(timerRef.current)
-  }, [autoRefresh, load])
+  usePolling(load, INTERVAL)
 
   /* ── Computed stats ── */
   const cacheHits   = traces.filter(t => t.cache_hit).length
@@ -107,13 +111,20 @@ export default function Traces() {
           <div className="ph-sub">Every request through the gateway · click row to expand</div>
         </div>
         <div className="row">
-          {isMock && <span className="demo-pill">⚡ Demo data</span>}
-          <label style={{ display: 'flex', alignItems: 'center', gap: 6,
-            fontSize: 12, color: 'var(--tx2)', cursor: 'pointer' }}>
-            <input type="checkbox" checked={autoRefresh}
-              onChange={e => setAutoRefresh(e.target.checked)} />
-            Auto-refresh 5s
-          </label>
+          {isMock && <span className="demo-pill">Demo data</span>}
+          <span style={{ display:'inline-flex', alignItems:'center', gap:5,
+            fontSize:11, color:'var(--tx3)' }}>
+            <span style={{ width:7, height:7, borderRadius:'50%', display:'inline-block',
+              background: pulse ? 'var(--green)' : 'var(--tx3)',
+              boxShadow: pulse ? '0 0 6px var(--green)' : 'none',
+              transition:'background .2s, box-shadow .2s' }} />
+            Live · 5 s
+          </span>
+          {lastAt && (
+            <span style={{ fontSize:11, color:'var(--tx3)' }}>
+              {Math.round((Date.now() - lastAt) / 1000)}s ago
+            </span>
+          )}
           <span style={{ fontSize: 12, color: 'var(--tx3)' }}>{traces.length} traces</span>
         </div>
       </div>
