@@ -6,6 +6,7 @@ import {
 import { gw, cp } from '../api'
 import { MOCK_DASHBOARD, MOCK_PROVIDERS, MOCK_TEAMS, MOCK_CACHE } from '../mock'
 import { usePolling } from '../usePolling'
+import { useLiveTraces } from '../useLiveTraces'
 
 const PAL = ['#e5484d','#46a5ff','#9b8cff','#e2b344','#3fb373']
 const INTERVAL = 10_000   // refresh every 10 s
@@ -120,6 +121,18 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true)
   const [isMock,  setIsMock]  = useState(false)
   const [lastAt,  setLastAt]  = useState(null)
+  // Live counters bumped instantly by SSE before the next poll fires
+  const [liveExtra, setLiveExtra] = useState({ requests: 0, cost: 0, errors: 0 })
+
+  /* ── SSE live counter ── */
+  const onLiveTrace = useCallback((trace) => {
+    setLiveExtra(prev => ({
+      requests: prev.requests + 1,
+      cost:     prev.cost + parseFloat(trace.cost_inr || 0),
+      errors:   prev.errors + (trace.status === 'error' ? 1 : 0),
+    }))
+  }, [])
+  const { connected: sseConnected } = useLiveTraces(onLiveTrace, !isMock)
 
   const load = useCallback(() => {
     setLoading(true)
@@ -138,18 +151,18 @@ export default function Dashboard() {
       setTeams(teamMap)
       setCache(c ? c.data : MOCK_CACHE)
       setLastAt(Date.now())
+      setLiveExtra({ requests: 0, cost: 0, errors: 0 })  // reset after full poll
     }).finally(() => setLoading(false))
   }, [])
 
   usePolling(load, INTERVAL)
 
-  const totalReq    = rows.reduce((s, r) => s + (r.total_requests || 0), 0)
-  const totalSpend  = rows.reduce((s, r) => s + parseFloat(r.total_spend_inr || 0), 0)
+  const totalReq    = rows.reduce((s, r) => s + (r.total_requests || 0), 0) + liveExtra.requests
+  const totalSpend  = rows.reduce((s, r) => s + parseFloat(r.total_spend_inr || 0), 0) + liveExtra.cost
   const totalBudget = Object.values(teams).reduce((s, t) => s + (parseFloat(t.budget_inr) || 0), 0)
   const maxP95      = Math.max(...rows.map(r => r.p95_latency_ms || 0), 1)
-  const totalErrors = rows.reduce((s, r) => s + (r.errors || 0), 0)
-  const avgErrPct   = rows.length
-    ? rows.reduce((s, r) => s + parseFloat(r.error_rate_pct || 0), 0) / rows.length : 0
+  const totalErrors = rows.reduce((s, r) => s + (r.errors || 0), 0) + liveExtra.errors
+  const avgErrPct   = (totalReq > 0) ? (totalErrors / totalReq) * 100 : 0
 
   const hitRate      = cache?.platform?.hit_rate ?? 0
   const hitRatePct   = hitRate * 100
@@ -174,6 +187,14 @@ export default function Dashboard() {
         </div>
         <div className="row">
           {isMock && <span className="demo-pill">Demo data</span>}
+          <span style={{ display:'inline-flex', alignItems:'center', gap:5,
+            fontSize:11, color:'var(--tx3)' }}>
+            <span style={{ width:7, height:7, borderRadius:'50%', display:'inline-block',
+              background: sseConnected ? 'var(--green)' : 'var(--tx3)',
+              boxShadow: sseConnected ? '0 0 6px var(--green)' : 'none',
+              transition:'background .3s' }} />
+            {sseConnected ? 'SSE live' : 'polling 10 s'}
+          </span>
           <LiveClock lastAt={lastAt} />
           <button className="btn btn-ghost btn-sm" onClick={load} disabled={loading}>
             {loading

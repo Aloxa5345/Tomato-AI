@@ -2,8 +2,9 @@ import React, { useEffect, useState, useCallback, useRef } from 'react'
 import { gw, cp } from '../api'
 import { MOCK_TRACES, MOCK_TEAMS } from '../mock'
 import { usePolling } from '../usePolling'
+import { useLiveTraces } from '../useLiveTraces'
 
-const INTERVAL = 5_000
+const INTERVAL = 5_000   // polling fallback interval
 
 const providerChip = p => {
   if (!p) return <span className="chip c-gray">—</span>
@@ -16,19 +17,89 @@ const providerChip = p => {
 const latColor = ms =>
   !ms ? 'var(--tx3)' : ms < 150 ? 'var(--green)' : ms < 400 ? 'var(--gold)' : 'var(--red)'
 
+/* ── Live Activity Feed (last 8 SSE events) ── */
+function ActivityFeed({ events }) {
+  if (!events.length) return null
+  return (
+    <div className="card mb3">
+      <div className="card-h">
+        <span style={{ display:'flex', alignItems:'center', gap:8 }}>
+          <span style={{ width:7, height:7, borderRadius:'50%', display:'inline-block',
+            background:'var(--green)', boxShadow:'0 0 6px var(--green)',
+            animation:'blink 1.4s infinite' }} />
+          Live Activity
+        </span>
+        <span style={{ fontSize:11, fontWeight:400, color:'var(--tx3)' }}>
+          pushed from gateway via SSE
+        </span>
+      </div>
+      <div style={{ display:'flex', flexDirection:'column', gap:0 }}>
+        {events.map((e, i) => (
+          <div key={e._id} style={{
+            display:'flex', alignItems:'center', gap:12,
+            padding:'8px 16px',
+            borderBottom: i < events.length - 1 ? '1px solid rgba(255,255,255,.04)' : 'none',
+            fontSize:12,
+            opacity: 1 - i * 0.1,
+            transition:'opacity .3s',
+          }}>
+            <span style={{ color:'var(--tx3)', fontSize:11, minWidth:60 }}>
+              {new Date().toLocaleTimeString()}
+            </span>
+            {providerChip(e.provider)}
+            <span style={{ color:'var(--tx2)', flex:1, overflow:'hidden',
+              textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
+              {e.model || '—'}
+            </span>
+            <span style={{ color: latColor(e.latency_ms), fontWeight:600, minWidth:56, textAlign:'right' }}>
+              {e.latency_ms != null ? `${e.latency_ms}ms` : '—'}
+            </span>
+            <span style={{ color:'var(--gold)', minWidth:70, textAlign:'right', fontFamily:'monospace' }}>
+              ₹{parseFloat(e.cost_inr || 0).toFixed(5)}
+            </span>
+            <span className={`chip ${e.status === 'success' ? 'c-green' : 'c-red'}`} style={{ minWidth:60 }}>
+              {e.status}
+            </span>
+            {e.cache_hit && <span className="chip c-cyan" style={{ fontSize:9 }}>CACHE</span>}
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function Traces() {
-  const [traces,   setTraces]   = useState([])
-  const [teams,    setTeams]    = useState([])      // for name→id lookup
-  const [filter,   setFilter]   = useState('')      // team name or UUID
-  const [provider, setProvider] = useState('')      // provider filter
-  const [status,   setStatus]   = useState('')      // success | error
-  const [limit,    setLimit]    = useState(100)
-  const [loading,  setLoading]  = useState(false)
-  const [expanded, setExpanded] = useState(null)
-  const [isMock,   setIsMock]   = useState(false)
-  const [lastAt,   setLastAt]   = useState(null)
-  const [pulse,    setPulse]    = useState(false)
+  const [traces,     setTraces]     = useState([])
+  const [teams,      setTeams]      = useState([])
+  const [filter,     setFilter]     = useState('')
+  const [provider,   setProvider]   = useState('')
+  const [status,     setStatus]     = useState('')
+  const [limit,      setLimit]      = useState(100)
+  const [loading,    setLoading]    = useState(false)
+  const [expanded,   setExpanded]   = useState(null)
+  const [isMock,     setIsMock]     = useState(false)
+  const [lastAt,     setLastAt]     = useState(null)
+  const [pulse,      setPulse]      = useState(false)
+  const [liveEvents, setLiveEvents] = useState([])   // SSE feed (last 8)
+  const liveSeqRef                  = useRef(0)
   const prevCountRef = useRef(0)
+
+  /* ── SSE live feed ── */
+  const onLiveTrace = useCallback((trace) => {
+    const entry = { ...trace, _id: liveSeqRef.current++ }
+    setLiveEvents(prev => [entry, ...prev].slice(0, 8))
+    // Flash the pulse dot
+    setPulse(true)
+    setTimeout(() => setPulse(false), 600)
+    // Also prepend to the main trace list if it matches current filters
+    setTraces(prev => {
+      const filtered = prev.filter(t => t.request_id !== trace.request_id)
+      return [{ ...trace, id: trace.request_id, created_at: new Date().toISOString() },
+              ...filtered].slice(0, limit)
+    })
+  }, [limit])
+
+  const { connected: sseConnected } = useLiveTraces(onLiveTrace, !isMock)
 
   /* ── Load teams for name lookup ── */
   useEffect(() => {
@@ -115,10 +186,10 @@ export default function Traces() {
           <span style={{ display:'inline-flex', alignItems:'center', gap:5,
             fontSize:11, color:'var(--tx3)' }}>
             <span style={{ width:7, height:7, borderRadius:'50%', display:'inline-block',
-              background: pulse ? 'var(--green)' : 'var(--tx3)',
-              boxShadow: pulse ? '0 0 6px var(--green)' : 'none',
+              background: sseConnected ? 'var(--green)' : pulse ? 'var(--gold)' : 'var(--tx3)',
+              boxShadow: sseConnected ? '0 0 6px var(--green)' : 'none',
               transition:'background .2s, box-shadow .2s' }} />
-            Live · 5 s
+            {sseConnected ? 'SSE live' : 'polling 5 s'}
           </span>
           {lastAt && (
             <span style={{ fontSize:11, color:'var(--tx3)' }}>
@@ -130,6 +201,9 @@ export default function Traces() {
       </div>
 
       <div className="pb">
+
+        {/* ── Live activity feed (SSE) ── */}
+        <ActivityFeed events={liveEvents} />
 
         {/* ── Summary stats bar ── */}
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(6, 1fr)', gap: 10, marginBottom: 18 }}>
